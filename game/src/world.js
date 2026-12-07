@@ -19,6 +19,13 @@ export const SCENES = Object.freeze({
         standPos: { x: 235, y: 458 },
       },
       {
+        id: 'shutters',
+        name: 'Storm Shutters',
+        verb: 'Close',
+        rect: { x: 96, y: 270, w: 256, h: 36 },
+        standPos: { x: 235, y: 458 },
+      },
+      {
         id: 'stove',
         name: 'Iron Stove',
         verb: 'Warm hands at',
@@ -38,6 +45,13 @@ export const SCENES = Object.freeze({
         verb: 'Inspect',
         rect: { x: 506, y: 344, w: 232, h: 112 },
         standPos: { x: 622, y: 474 },
+      },
+      {
+        id: 'logbook',
+        name: "Keeper's Logbook",
+        verb: 'Read',
+        rect: { x: 620, y: 324, w: 88, h: 44 },
+        standPos: { x: 658, y: 474 },
       },
       {
         id: 'shelf',
@@ -213,9 +227,13 @@ export function createWorld(seed = 1, onSound = null) {
         lensCleaned: false,
         lampFilled: false,
         lampLit: false,
+        logbookRead: false,
+        cozyShutters: false,
         catTalkCount: 0,
         catRemarkedOnKey: false,
         catRemarkedOnStorm: false,
+        catRemarkedOnUnlock: false,
+        catRemarkedOnShutters: false,
       },
       beamAngle: -0.4,
       shipProgress: 0.28,
@@ -422,15 +440,112 @@ export function createWorld(seed = 1, onSound = null) {
     f.catTalkCount += 1;
     emitSound('cat');
 
-    if (f.lighthouseUnlocked) {
+    // Optional beat: one-time reaction after Mira closes the storm shutters
+    if (f.cozyShutters && !f.catRemarkedOnShutters) {
+      f.catRemarkedOnShutters = true;
       say([
         {
           speaker: 'Sable',
-          text: 'Mrrrow. You finally turned that stubborn brass lock? Good—now hurry up the stairs before the reef claims another hull.',
+          text: 'Purrrr… You latched the storm shutters? Now that is proper lighthouse keeping. My whiskers finally stopped shivering.',
         },
       ]);
       return;
     }
+
+    // Progress state: Ready to light (lens cleaned & lamp filled)
+    if (f.lensCleaned && f.lampFilled && !f.lampLit) {
+      say([
+        {
+          speaker: 'Sable',
+          text: 'The Fresnel lens is gleaming and the oil basin is brimming—why are you down here chatting with a cat?! Climb back up and strike a storm match on the Great Lamp!',
+        },
+      ]);
+      return;
+    }
+
+    // Progress state: Lens cleaned, needs oil in the Great Lamp
+    if (f.lensCleaned && !f.lampFilled) {
+      say([
+        {
+          speaker: 'Sable',
+          text: f.hasOilCan
+            ? 'Sparkling prisms, empty basin—hurry back up the tower and pour that copper oil can into the Great Lamp before the brig runs out of sea room!'
+            : 'You polished the lens without grabbing the lamp oil? Classic Mira. Take the copper oil can off the brass shelf and fill the Great Lamp.',
+        },
+      ]);
+      return;
+    }
+
+    // Progress state: Has lens cloth, needs to unlock tower or clean lens
+    if (f.hasLensCloth && !f.lensCleaned) {
+      if (!f.hasBrassKey) {
+        say([
+          {
+            speaker: 'Sable',
+            text: 'Lovely chamois cloth, truly—shame you still need the brass key behind the crooked painting to get inside the tower.',
+          },
+        ]);
+        return;
+      }
+      if (!f.lighthouseUnlocked) {
+        say([
+          {
+            speaker: 'Sable',
+            text: 'Chamois cloth in your pocket and brass key in hand! Unlock the lighthouse door out on the cliff and wipe the salt off that Fresnel lens.',
+          },
+        ]);
+        return;
+      }
+      if (!f.catRemarkedOnUnlock) {
+        f.catRemarkedOnUnlock = true;
+        say([
+          {
+            speaker: 'Sable',
+            text: 'Mrrrow. You finally turned that stubborn brass lock? Good—now hurry up the stairs before the reef claims another hull.',
+          },
+        ]);
+        return;
+      }
+      say([
+        {
+          speaker: 'Sable',
+          text: 'Quit dawdling by the stove—climb the tower stairs and polish the salt-crusted Fresnel lens with that chamois cloth first!',
+        },
+      ]);
+      return;
+    }
+
+    // Progress state: Lighthouse unlocked, still needs lens cloth
+    if (f.lighthouseUnlocked && !f.lampLit) {
+      if (!f.catRemarkedOnUnlock) {
+        f.catRemarkedOnUnlock = true;
+        say([
+          {
+            speaker: 'Sable',
+            text: 'Mrrrow. You finally turned that stubborn brass lock? Good—now hurry up the stairs before the reef claims another hull.',
+          },
+        ]);
+        return;
+      }
+      if (f.visitedCliff && !f.catRemarkedOnStorm) {
+        f.catRemarkedOnStorm = true;
+        say([
+          {
+            speaker: 'Sable',
+            text: 'Pfft! You smell like salt spray and soaked wool. Did you check the crates out on the cliff path? Grandfather kept chamois cloth in there.',
+          },
+        ]);
+        return;
+      }
+      say([
+        {
+          speaker: 'Sable',
+          text: 'The tower door is unlocked, brilliant—now raid the supply crates out on the cliff path for the chamois cloth so you can clean the Fresnel lens.',
+        },
+      ]);
+      return;
+    }
+
     if (f.visitedCliff && !f.catRemarkedOnStorm) {
       f.catRemarkedOnStorm = true;
       say([
@@ -441,21 +556,52 @@ export function createWorld(seed = 1, onSound = null) {
       ]);
       return;
     }
-    if (f.hasBrassKey && !f.catRemarkedOnKey) {
-      f.catRemarkedOnKey = true;
+
+    // Progress state: Has brass key (needs remaining cottage supplies or cliff/tower)
+    if (f.hasBrassKey && !f.lampLit) {
+      if (!f.catRemarkedOnKey) {
+        f.catRemarkedOnKey = true;
+        say([
+          {
+            speaker: 'Sable',
+            text: 'Purrr… So you found the brass key behind the painting! I watched Grandfather hide it there every winter.',
+          },
+          {
+            speaker: 'Mira',
+            text: 'You could have told me ten minutes ago, Sable.',
+          },
+        ]);
+        return;
+      }
+      if (!f.hasMatches) {
+        say([
+          {
+            speaker: 'Sable',
+            text: 'Tower key secured—still need a spark, though. Grab the storm matches off the oak table before you brave the gale.',
+          },
+        ]);
+        return;
+      }
+      if (!f.hasOilCan) {
+        say([
+          {
+            speaker: 'Sable',
+            text: 'Brass key in pocket, yet the copper oil can is still sitting on the brass shelf. Take it—fire is picky about fuel.',
+          },
+        ]);
+        return;
+      }
       say([
         {
           speaker: 'Sable',
-          text: 'Purrr… So you found the brass key behind the painting! I watched Grandfather hide it there every winter.',
-        },
-        {
-          speaker: 'Mira',
-          text: 'You could have told me ten minutes ago, Sable.',
+          text: 'You have the brass key, oil, and matches—now march out the storm door, unlock the lighthouse, and check the cliff crates for chamois cloth.',
         },
       ]);
       return;
     }
-    if (f.catTalkCount === 1) {
+
+    // Progress state: Start (first talk)
+    if (f.catTalkCount === 1 && !f.hasMatches && !f.hasOilCan) {
       say([
         {
           speaker: 'Sable',
@@ -464,6 +610,30 @@ export function createWorld(seed = 1, onSound = null) {
       ]);
       return;
     }
+
+    // Progress state: Has matches, needs oil
+    if (f.hasMatches && !f.hasOilCan) {
+      say([
+        {
+          speaker: 'Sable',
+          text: 'Storm matches in your pocket—lovely, now stop admiring them and grab the copper oil can off the brass shelf. A dry wick will not save that ship.',
+        },
+      ]);
+      return;
+    }
+
+    // Progress state: Has oil, needs matches
+    if (!f.hasMatches && f.hasOilCan) {
+      say([
+        {
+          speaker: 'Sable',
+          text: 'You remembered the lamp oil, clever girl, yet you walked right past the storm matches on the oak table. Honestly, my paws would be faster.',
+        },
+      ]);
+      return;
+    }
+
+    // Progress state: Start (neither matches nor oil, repeat talk)
     if (!f.hasMatches || !f.hasOilCan) {
       say([
         {
@@ -473,6 +643,20 @@ export function createWorld(seed = 1, onSound = null) {
       ]);
       return;
     }
+
+    // Progress state: Has matches & oil, needs brass key
+    if (!f.hasBrassKey && !f.lampLit) {
+      say([
+        {
+          speaker: 'Sable',
+          text: f.paintingExamined
+            ? 'The painting is already swung aside and the brass key is practically winking at you from the nook. Snag it before I bat it under the stove.'
+            : 'Matches and oil both packed—now all you lack is the tower key. Try that crooked painting on the wall; Grandfather never hung anything straight without a secret.',
+        },
+      ]);
+      return;
+    }
+
     say([
       {
         speaker: 'Sable',
@@ -520,9 +704,31 @@ export function createWorld(seed = 1, onSound = null) {
             speaker: 'Mira',
             text: f.lampLit
               ? 'Golden light sweeps over the whitecaps. The storm looks smaller already.'
-              : 'Sheets of rain hammer the panes. Out beyond the headland, a tiny red masthead light is drifting straight toward Karang Senja reef.',
+              : f.cozyShutters
+                ? 'Peeking between the latched shutter slats, I can still see that tiny red masthead light drifting straight toward Karang Senja reef.'
+                : 'Sheets of rain hammer the panes. Out beyond the headland, a tiny red masthead light is drifting straight toward Karang Senja reef.',
           },
         ]);
+        break;
+
+      case 'shutters':
+        if (!f.cozyShutters) {
+          f.cozyShutters = true;
+          emitSound('door');
+          say([
+            {
+              speaker: 'Mira',
+              text: 'There—storm shutters latched tight. The howling wind drops to a dull hum, and the stove warmth stays inside where it belongs.',
+            },
+          ]);
+        } else {
+          say([
+            {
+              speaker: 'Mira',
+              text: 'The oak storm shutters are bolted snug against the squall. Cozy enough in here for a whole winter.',
+            },
+          ]);
+        }
         break;
 
       case 'stove':
@@ -582,6 +788,48 @@ export function createWorld(seed = 1, onSound = null) {
             {
               speaker: 'Narrator',
               text: 'The keeper\'s logbook lies open to a salt-stained page: "Never light a dirty lens or a dry basin. Clean, fill, then strike."',
+            },
+          ]);
+        }
+        break;
+
+      case 'logbook':
+        emitSound('click');
+        if (!f.logbookRead) {
+          say(
+            [
+              {
+                speaker: "Keeper's Log",
+                text: "Oct 14 — Barometer fell two fingers before dusk. Checked the Fresnel prisms for salt haze; a clouded lens steals half the beacon's reach.",
+              },
+              {
+                speaker: "Keeper's Log",
+                text: 'Nov 2 — West monsoon chewed the cliff path again. Tucked the dry chamois cloth inside the tarpaulin crates—only spot the spray cannot reach.',
+              },
+              {
+                speaker: "Keeper's Log",
+                text: 'Nov 19 — Hung the brass tower key behind my dawn painting after the latch froze. If my knees fail me on those spiral stairs, Mira knows where to look.',
+              },
+              {
+                speaker: "Keeper's Log",
+                text: 'Dec 6 — Worst squall in ten winters rolling off the strait. The spice brigs still cut the outer shipping channel past Karang Senja reef—if the Great Lamp dies tonight, she will run blind.',
+              },
+              {
+                speaker: 'Mira',
+                text: 'Grandfather wrote that last entry only hours ago… Hold on out there. I will not let Karang Senja go dark.',
+              },
+            ],
+            {
+              onComplete: () => {
+                f.logbookRead = true;
+              },
+            },
+          );
+        } else {
+          say([
+            {
+              speaker: "Keeper's Log",
+              text: 'Grandfather\'s storm notes lie open at Dec 6—the outer ship channel past Karang Senja reef, the chamois in the cliff crates, and his final rule: "Clean, fill, then strike."',
             },
           ]);
         }
@@ -886,29 +1134,35 @@ export function createWorld(seed = 1, onSound = null) {
       f.lampLit = true;
       state.foghornDelay = 0.55;
       emitSound('ignite');
-      say(
-        [
-          {
-            speaker: 'Mira',
-            text: 'The match catches—WHOOSH! Golden fire blooms inside the Fresnel cage and sweeps out across the black sea!',
-          },
-          {
-            speaker: 'Narrator',
-            text: 'Through the rain-streaked glass, a deep foghorn answers from the waves. The ship turns hard to starboard, clearing Karang Senja reef.',
-          },
-          {
-            speaker: 'Mira',
-            text: 'She is clear! Look at the eastern horizon—the storm is breaking at last.',
-          },
-        ],
+      const endingLines = [
         {
-          onComplete: () => {
-            state.screen = SCREEN.ENDING;
-            state.dawnProgress = 1;
-            state.statusAnnouncement = 'The ship is safe. Dawn comes to Karang Senja.';
-          },
+          speaker: 'Mira',
+          text: 'The match catches—WHOOSH! Golden fire blooms inside the Fresnel cage and sweeps out across the black sea!',
         },
-      );
+        {
+          speaker: 'Narrator',
+          text: 'Through the rain-streaked glass, a deep foghorn answers from the waves. The ship turns hard to starboard, clearing Karang Senja reef.',
+        },
+        {
+          speaker: 'Mira',
+          text: 'She is clear! Look at the eastern horizon—the storm is breaking at last.',
+        },
+      ];
+      if (f.cozyShutters) {
+        endingLines.push({
+          speaker: 'Narrator',
+          text: "Down below the headland, behind snug storm shutters, the cottage hearth glows warm—and Sable is already purring for Mira's return.",
+        });
+      }
+      say(endingLines, {
+        onComplete: () => {
+          state.screen = SCREEN.ENDING;
+          state.dawnProgress = 1;
+          state.statusAnnouncement = f.cozyShutters
+            ? 'The ship is safe. Dawn comes to Karang Senja, and the shuttered cottage waits warm below.'
+            : 'The ship is safe. Dawn comes to Karang Senja.';
+        },
+      });
       return;
     }
 
@@ -1055,6 +1309,8 @@ export function createWorld(seed = 1, onSound = null) {
       return `Use ${itemName} on ${hotspot.name}`;
     }
     if (hotspot.id === 'table' && !state.flags.hasMatches) return 'Take Matches from Oak Table';
+    if (hotspot.id === 'logbook' && state.flags.logbookRead) return "Re-read Keeper's Logbook";
+    if (hotspot.id === 'shutters' && state.flags.cozyShutters) return 'Check Storm Shutters';
     if (hotspot.id === 'shelf' && !state.flags.hasOilCan) return 'Take Oil Can from Brass Shelf';
     if (hotspot.id === 'painting' && state.flags.paintingExamined && !state.flags.hasBrassKey) {
       return 'Take Brass Key behind Painting';

@@ -20,22 +20,46 @@ export function stageShot(shotName, world) {
     s.flags.hasMatches = true;
     s.flags.hasOilCan = true;
     s.inventory = ['matches', 'oil_can'];
-    s.selectedItem = 'matches';
+    s.selectedItem = null;
+    s.hoveredSlot = -1;
+    s.lightning.alpha = 0.22;
+
+    // If a dedicated keeper's-log hotspot exists in the cottage scene, trigger it
+    // deterministically at its standPos so the staged dialogue is its real opening line.
+    const hotspots = (world.currentScene && world.currentScene()?.hotspots) || [];
+    const logHotspot = hotspots.find(
+      (h) => h && h.id !== 'table' && (/log/i.test(h.id) || /log/i.test(h.name || '')),
+    ) || null;
+
+    let stagedLogDialogue = false;
+    if (logHotspot && typeof world.triggerHotspot === 'function') {
+      const stand = logHotspot.standPos || { x: 585, y: 482 };
+      s.mira.x = stand.x;
+      s.mira.y = stand.y;
+      s.mira.targetX = stand.x;
+      s.mira.targetY = stand.y;
+      s.mira.walking = false;
+      world.triggerHotspot(logHotspot.id);
+      stagedLogDialogue = Boolean(s.dialogue.active && s.dialogue.current);
+    }
+
     s.mira.x = 585;
     s.mira.y = 482;
     s.mira.targetX = 585;
     s.mira.targetY = 482;
     s.mira.facing = 1;
     s.mira.walking = false;
-    s.hoveredHotspot = world.getHotspotById('painting');
-    s.hoveredSlot = -1;
-    s.lightning.alpha = 0.22;
-    world.say([
-      {
-        speaker: 'Mira',
-        text: "Matches and lamp oil are in my pack—now where did Grandfather hide the brass lighthouse key? That painting looks crooked…",
-      },
-    ]);
+    s.selectedItem = stagedLogDialogue ? null : 'matches';
+    s.hoveredHotspot = stagedLogDialogue ? logHotspot : world.getHotspotById('painting');
+
+    if (!stagedLogDialogue) {
+      world.say([
+        {
+          speaker: 'Mira',
+          text: "Matches and lamp oil are in my pack—now where did Grandfather hide the brass lighthouse key? That painting looks crooked…",
+        },
+      ]);
+    }
     advanceSteps(world, 45);
     // Re-assert gentle window lightning glint for visual drama, deterministically
     s.lightning.alpha = 0.28;
